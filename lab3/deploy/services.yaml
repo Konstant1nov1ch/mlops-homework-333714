@@ -63,7 +63,8 @@ spec:
             - {name: MCP_URL, value: "http://pinchuk-kb-mcp:8000/mcp"}
             - {name: LOCAL_BASE_URL, value: "http://pinchuk-llm-local:11434/v1"}
             - {name: LOCAL_MODEL, value: "deepseek-r1:1.5b"}
-            - {name: CLOUD_MODEL, value: "gemma-3-27b"}
+            - {name: CLOUD_MODEL, value: "default"}
+            - {name: CLOUD_QUOTA_CODES, value: "insufficient_balance,insufficient_quota"}
             - {name: CLOUD_BASE_URL, value: "http://pinchuk-cloud-relay:8000/v1"}
             - name: LLM7_API_KEY
               valueFrom: {secretKeyRef: {name: pinchuk-llm7, key: token, optional: true}}
