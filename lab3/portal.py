@@ -10,6 +10,7 @@ from safety import unsafe_fragment
 
 app=FastAPI(); log=logging.getLogger('uvicorn.error')
 MCP_URL=os.getenv('MCP_URL','http://127.0.0.1:18081/mcp')
+mcp_key=os.getenv('MCP_API_KEY','')
 cloud_url=os.getenv('CLOUD_BASE_URL','https://api.llm7.io/v1')
 local_url=os.getenv('LOCAL_BASE_URL','http://127.0.0.1:11434/v1')
 cloud_key=os.getenv('LLM7_API_KEY','')
@@ -22,7 +23,8 @@ class Ask(BaseModel):
     private:bool=False
 async def tool(name,args):
     async with asyncio.timeout(2):
-        async with streamablehttp_client(MCP_URL) as (read,write,_):
+        headers={'Authorization':'Bearer '+mcp_key} if mcp_key else None
+        async with streamablehttp_client(MCP_URL,headers=headers) as (read,write,_):
             async with ClientSession(read,write) as client:
                 await client.initialize(); result=await client.call_tool(name,args)
                 if result.isError: raise ValueError('knowledge base tool error')
