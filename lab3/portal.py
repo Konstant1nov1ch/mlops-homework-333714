@@ -31,6 +31,35 @@ async def call_model(base,key,model,messages,timeout):
     async with httpx.AsyncClient(timeout=timeout) as c:
         response=await c.post(base.rstrip('/')+'/chat/completions',headers={'Authorization':'Bearer '+key},json={'model':model,'messages':messages,'max_tokens':512 if base==local_url else 220,'temperature':0,'stream':False})
         response.raise_for_status(); return response.json()['choices'][0]['message']['content']
+def extractive_candidates(fragments):
+    candidates=[]
+    for source,fragment in enumerate(fragments,1):
+        for sentence in re.split(r'(?<=[.!?])\s+',fragment['body'][:900]):
+            sentence=sentence.strip()
+            if len(sentence)>12:
+                candidates.append((source,sentence))
+    return candidates
+
+def selected_excerpts(selection,candidates):
+    if not isinstance(selection,dict) or set(selection)!={'selected'}: raise ValueError('invalid selection')
+    ids=selection['selected']
+    if not isinstance(ids,list) or not 1<=len(ids)<=4 or any(type(i) is not int or i<1 or i>len(candidates) for i in ids) or len(set(ids))!=len(ids):
+        raise ValueError('invalid selection')
+    return ' '.join(text.rstrip('.!?')+f' [{source}].' for source,text in (candidates[i-1] for i in ids))
+
+async def call_local_extractive(query,fragments):
+    candidates=extractive_candidates(fragments)
+    if not candidates: raise ValueError('no sentences')
+    schema={'type':'object','properties':{'selected':{'type':'array','items':{'type':'integer','enum':list(range(1,len(candidates)+1))},'minItems':1,'maxItems':4,'uniqueItems':True}},'required':['selected'],'additionalProperties':False}
+    numbered='\n'.join(f'{i}. {text}' for i,(_,text) in enumerate(candidates,1))
+    messages=[{'role':'system','content':'Выбери только те предложения из списка, которые прямо отвечают на вопрос. Для вопроса из двух частей выбери сведения для каждой части. Не выбирай посторонние факты. Верни JSON с номерами selected.'},{'role':'user','content':'Вопрос: '+query+'\nПредложения:\n'+numbered}]
+    base=local_url.rstrip('/')
+    if base.endswith('/v1'): base=base[:-3]
+    body={'model':os.getenv('LOCAL_MODEL','deepseek-r1:1.5b'),'messages':messages,'format':schema,'stream':False,'options':{'num_predict':120,'temperature':0,'num_ctx':2048,'num_thread':2}}
+    async with httpx.AsyncClient(timeout=70) as client:
+        response=await client.post(base+'/api/chat',json=body)
+        response.raise_for_status()
+        return selected_excerpts(json.loads(response.json()['message']['content']),candidates)
 def failure_delay(ex):
     if isinstance(ex, ValueError): return 'invalid_cloud_response', 30
     if isinstance(ex, httpx.TimeoutException): return 'cloud_timeout', 30
@@ -170,7 +199,11 @@ async def ask(q:Ask):
             try:
                 async with asyncio.timeout(75):
                     async with local_slots:
-                        calls+=1; candidate=await call_model(local_url,'local',os.getenv('LOCAL_MODEL','deepseek-r1:1.5b'),messages,70)
+                        calls+=1
+                        if os.getenv('LOCAL_ANSWER_MODE')=='extractive':
+                            candidate=await call_local_extractive(q.query,fragments)
+                        else:
+                            candidate=await call_model(local_url,'local',os.getenv('LOCAL_MODEL','deepseek-r1:1.5b'),messages,70)
                 candidate=discard_contradictory_comparisons(normalize_citations(candidate),q.query)
                 if valid_answer(candidate,len(sources)) and numbers_grounded(candidate,q.query,fragments): answer=candidate; route='local'
                 else: answer=''
@@ -179,11 +212,13 @@ async def ask(q:Ask):
                 async with admission_lock: local_inflight-=1
         else: reason='local_overloaded'
     if answer:
-        answer=add_numeric_evidence(answer,q.query,fragments)
+        if route!='local' or os.getenv('LOCAL_ANSWER_MODE')!='extractive':
+            answer=add_numeric_evidence(answer,q.query,fragments)
         used={int(n) for n in re.findall(r'\[(\d+)\]',answer)}
         labels=[f'[{i}] {sources[i-1]["status"]}' for i in sorted(used) if sources[i-1]['status'] in {'Архив','Черновик'}]
         if labels: answer += '\n' + '; '.join(labels)
     result={'request_id':rid,'route':route,'reason':reason,'answer':answer,'sources':sources,'cards':cards}
+    if route=='local' and os.getenv('LOCAL_ANSWER_MODE')=='extractive': result['answer_kind']='выдержки, выбранные локальной моделью'
     log.info(json.dumps({'request_id':rid,'route':route,'reason':reason,'latency_ms':round((time.monotonic()-started)*1000),'calls':calls}))
     return result
 @app.get('/docs/{doc_id}/{version}',response_class=HTMLResponse)

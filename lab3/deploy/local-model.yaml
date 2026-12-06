@@ -38,6 +38,8 @@ spec:
                 printf '%s\n' 'FROM /models/deepseek-r1-q4.gguf' 'PARAMETER num_ctx 2048' 'PARAMETER num_thread 2' > /tmp/Modelfile
                 ollama create deepseek-r1:1.5b -f /tmp/Modelfile
               fi
+              echo "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  /models/ollama/blobs/sha256-6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e" | sha256sum -c -
+              ollama show pinchuk-qwen25:1.5b-q4 >/dev/null
           env:
             - {name: OLLAMA_HOST, value: "127.0.0.1:11434"}
             - {name: OLLAMA_MODELS, value: /models/ollama}
@@ -54,6 +56,7 @@ spec:
             - {name: OLLAMA_HOST, value: "0.0.0.0:11434"}
             - {name: OLLAMA_MODELS, value: /models/ollama}
             - {name: OLLAMA_NUM_PARALLEL, value: "1"}
+            - {name: OLLAMA_MAX_LOADED_MODELS, value: "1"}
             - {name: OLLAMA_CONTEXT_LENGTH, value: "2048"}
             - {name: CUDA_VISIBLE_DEVICES, value: "-1"}
           resources:

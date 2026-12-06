@@ -2,6 +2,31 @@ import asyncio
 import httpx
 from fastapi.testclient import TestClient
 import portal
+import pytest
+
+def test_extractive_answer_uses_only_selected_source_sentences():
+    fragments=[{'body':'Первое предложение про документ. Второе предложение про лимит 5000.'}, {'body':'Третье предложение про подписчиков.'}]
+    candidates=portal.extractive_candidates(fragments)
+    assert portal.selected_excerpts({'selected':[2,3]},candidates)=='Второе предложение про лимит 5000 [1]. Третье предложение про подписчиков [2].'
+    for bad in ({'selected':[4]}, {'selected':[1,1]}, {'selected':[True]}, {'selected':[]}, {'selected':[1], 'answer':'выдумка'}):
+        with pytest.raises(ValueError): portal.selected_excerpts(bad,candidates)
+
+def test_extractive_fallback_is_labelled(monkeypatch):
+    cards=[{'doc_id':'A','version':'1','title':'x','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'В документе указан предел 5000.'}]
+    async def fake_tool(name,args): return cards
+    async def failed_cloud(*args):
+        request=httpx.Request('POST','http://cloud'); response=httpx.Response(429,request=request)
+        raise httpx.HTTPStatusError('limited',request=request,response=response)
+    async def fake_local(query,fragments):
+        assert fragments==cards
+        return portal.selected_excerpts({'selected':[1]},portal.extractive_candidates(fragments))
+    monkeypatch.setattr(portal,'tool',fake_tool); monkeypatch.setattr(portal,'call_model',failed_cloud)
+    monkeypatch.setattr(portal,'call_local_extractive',fake_local); monkeypatch.setattr(portal,'cloud_key','test-only')
+    monkeypatch.setenv('LOCAL_ANSWER_MODE','extractive'); portal.state.update(until=0.0,probing=False)
+    with TestClient(portal.app) as client: result=client.post('/api/ask',json={'query':'Какой предел?'}).json()
+    assert result['route']=='local' and result['reason']=='rate_limit'
+    assert result['answer']=='В документе указан предел 5000 [1].'
+    assert result['answer_kind']=='выдержки, выбранные локальной моделью'
 
 def test_fallback_preserves_context_and_cloud_recovery(monkeypatch):
     cards=[{'doc_id':'M-05','version':'2.0','title':'Каналы','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'Предел — 5000.'}]
