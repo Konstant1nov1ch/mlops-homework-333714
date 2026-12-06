@@ -28,6 +28,11 @@ def test_extractive_fallback_is_labelled(monkeypatch):
     assert result['answer']=='В документе указан предел 5000 [1].'
     assert result['answer_kind']=='выдержки, выбранные локальной моделью'
 
+def test_date_question_requires_date_evidence():
+    assert not portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Обновление обсуждают с командой [3].')
+    assert portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Срок не назначен [1].')
+    assert portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Релиз запланирован на 20 октября [1].')
+
 def test_fallback_preserves_context_and_cloud_recovery(monkeypatch):
     cards=[{'doc_id':'M-05','version':'2.0','title':'Каналы','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'Предел — 5000.'}]
     calls=[]; cloud_fails=True

@@ -47,6 +47,11 @@ def selected_excerpts(selection,candidates):
         raise ValueError('invalid selection')
     return ' '.join(text.rstrip('.!?')+f' [{source}].' for source,text in (candidates[i-1] for i in ids))
 
+def extractive_has_requested_date(query,answer):
+    if not re.search(r'когда|до какого числа|какого числа|какая дата|какой срок',query,re.I): return True
+    text=re.sub(r'\[\d+\]','',answer)
+    return bool(re.search(r'\d|не (?:назначен|указан|определён|определен|запланирован)|сроков? нет|даты? нет',text,re.I))
+
 async def call_local_extractive(query,fragments):
     candidates=extractive_candidates(fragments)
     if not candidates: raise ValueError('no sentences')
@@ -205,7 +210,7 @@ async def ask(q:Ask):
                         else:
                             candidate=await call_model(local_url,'local',os.getenv('LOCAL_MODEL','deepseek-r1:1.5b'),messages,70)
                 candidate=discard_contradictory_comparisons(normalize_citations(candidate),q.query)
-                if valid_answer(candidate,len(sources)) and numbers_grounded(candidate,q.query,fragments): answer=candidate; route='local'
+                if valid_answer(candidate,len(sources)) and numbers_grounded(candidate,q.query,fragments) and (os.getenv('LOCAL_ANSWER_MODE')!='extractive' or extractive_has_requested_date(q.query,candidate)): answer=candidate; route='local'
                 else: answer=''
             except Exception: answer=''
             finally:
