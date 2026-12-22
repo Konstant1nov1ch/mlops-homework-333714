@@ -115,6 +115,11 @@ def test_numeric_evidence_selects_relevant_money_amounts():
     assert 'По ставке 6 ₽ это 360 ГБ и 2 160 ₽' in answer
     assert '120 человек' not in answer
 
+def test_doubling_adds_explicit_difference_even_when_amount_already_appears():
+    fragments=[{'doc_id':'B','version':'1','body':'Стало 4320 ₽. Разница — 2160 ₽.'}, {'doc_id':'B','version':'1','body':'Было 2160 ₽.'}]
+    answer=portal.add_numeric_evidence('Стало 4320 ₽ [1]. Было 2160 ₽ [2].','Сколько стоит удвоение?',fragments)
+    assert 'Разница — 2160 ₽ [1]' in answer
+
 
 def test_invalid_cloud_answer_is_not_returned_when_local_overloaded(monkeypatch):
     cards=[{'doc_id':'A','version':'1','title':'x','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'fact'}]

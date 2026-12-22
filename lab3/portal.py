@@ -143,6 +143,12 @@ def add_numeric_evidence(answer, query, fragments):
                 excerpts.append(sentence.strip()+f' [{i}]'); present|=numbers
                 if len(excerpts)==max_excerpts: break
         if len(excerpts)==max_excerpts: break
+    if re.search(r'удво|вдвое|разниц',query,re.I) and not re.search(r'разниц',answer,re.I):
+        for i,frag in enumerate(fragments,1):
+            if (frag['doc_id'],frag['version']) not in cited_docs: continue
+            match=next((s.strip() for s in re.split(r'(?<=[.!?])\s+',frag['body'][:900]) if re.search(r'разниц',s,re.I) and numeric_literals(s)),None)
+            if match and not any(match in item for item in excerpts):
+                excerpts.append(match.rstrip('.!?')+f' [{i}].'); break
     return answer + ('\nДанные из источников: ' + ' '.join(excerpts) if excerpts else '')
 @app.get('/health')
 async def health(): return {'status':'ready'}
@@ -219,8 +225,7 @@ async def ask(q:Ask):
                 async with admission_lock: local_inflight-=1
         else: reason='local_overloaded'
     if answer:
-        if route!='local' or os.getenv('LOCAL_ANSWER_MODE')!='extractive':
-            answer=add_numeric_evidence(answer,q.query,fragments)
+        answer=add_numeric_evidence(answer,q.query,fragments)
         used={int(n) for n in re.findall(r'\[(\d+)\]',answer)}
         labels=[f'[{i}] {sources[i-1]["status"]}' for i in sorted(used) if sources[i-1]['status'] in {'Архив','Черновик'}]
         if labels: answer += '\n' + '; '.join(labels)
