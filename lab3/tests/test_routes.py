@@ -28,10 +28,26 @@ def test_extractive_fallback_is_labelled(monkeypatch):
     assert result['answer']=='В документе указан предел 5000 [1].'
     assert result['answer_kind']=='выдержки, выбранные локальной моделью'
 
+def test_relevant_evidence_adds_only_source_text_for_uncovered_terms():
+    fragments=[{'body':'Публичные отчёты доступны после проверки доступа. Частные отчёты доступны владельцу.'}]
+    answer=portal.add_relevant_evidence('Частные отчёты доступны владельцу [1].','Когда доступны публичные отчёты?',fragments)
+    assert 'Публичные отчёты доступны после проверки доступа [1].' in answer
+
+def test_relevant_evidence_prefers_current_source_on_equal_match():
+    fragments=[{'status':'Черновик','body':'Публичные отчёты доступны по заявке.'},{'status':'Действует','body':'Публичные отчёты доступны после сверки.'}]
+    answer=portal.add_relevant_evidence('Частные отчёты доступны [1].','Доступны ли публичные отчёты?',fragments)
+    assert 'Публичные отчёты доступны после сверки [2].' in answer
+
 def test_date_question_requires_date_evidence():
     assert not portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Обновление обсуждают с командой [3].')
     assert portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Срок не назначен [1].')
     assert portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Релиз запланирован на 20 октября [1].')
+
+def test_missing_date_is_reported_only_for_evidence_without_calendar_date():
+    fragments=[{'body':'Дату запуска планируют обсудить после оценки.'}]
+    assert portal.missing_date_evidence('До какого числа запланирован запуск?',fragments)=='В найденных выдержках конкретная дата не указана [1]. Дату запуска планируют обсудить после оценки [1].'
+    assert not portal.missing_date_evidence('До какого числа запланирован запуск?',[{'body':'Дату запуска назначили на 20 октября.'}])
+    assert not portal.missing_date_evidence('До какого числа запланирован запуск?',[{'body':'Дату запуска назначили до 20 числа.'}])
 
 def test_fallback_preserves_context_and_cloud_recovery(monkeypatch):
     cards=[{'doc_id':'M-05','version':'2.0','title':'Каналы','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'Предел — 5000.'}]

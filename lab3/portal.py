@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from safety import unsafe_fragment
+from index import normalize
 
 app=FastAPI(); log=logging.getLogger('uvicorn.error')
 MCP_URL=os.getenv('MCP_URL','http://127.0.0.1:18081/mcp')
@@ -53,6 +54,16 @@ def extractive_has_requested_date(query,answer):
     if not re.search(r'когда|до какого числа|какого числа|какая дата|какой срок',query,re.I): return True
     text=re.sub(r'\[\d+\]','',answer)
     return bool(re.search(r'\d|не (?:назначен|указан|определён|определен|запланирован)|сроков? нет|даты? нет',text,re.I))
+
+def missing_date_evidence(query,fragments):
+    if not re.search(r'когда|до какого числа|какого числа|какая дата|какой срок',query,re.I): return ''
+    text=' '.join(f['body'][:900] for f in fragments)
+    if re.search(r'\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b|\b\d{1,2}\s+(?:числа|январ|феврал|март|апрел|ма[яе]|июн|июл|август|сентябр|октябр|ноябр|декабр)|\b\d{4}\s*(?:год|г\.)',text,re.I): return ''
+    for source,frag in enumerate(fragments,1):
+        for sentence in re.split(r'(?<=[.!?])\s+',frag['body'][:900]):
+            if re.search(r'дат[а-я]*|срок[а-я]*',sentence,re.I) and not unsafe_fragment(sentence):
+                return f'В найденных выдержках конкретная дата не указана [{source}]. '+sentence.strip().rstrip('.!?')+f' [{source}].'
+    return ''
 
 async def call_local_extractive(query,fragments):
     candidates=extractive_candidates(fragments)
@@ -150,6 +161,21 @@ def add_numeric_evidence(answer, query, fragments):
             if match and not any(match in item for item in excerpts):
                 excerpts.append(match.rstrip('.!?')+f' [{i}].'); break
     return answer + ('\nДанные из источников: ' + ' '.join(excerpts) if excerpts else '')
+
+def add_relevant_evidence(answer, query, fragments):
+    stop=set(normalize('что кто как какой какая какие сколько где когда почему зачем ли в и а на из по для до с при этот это там уже сейчас').split())
+    terms={word for word in normalize(query).split() if len(word)>2 and word not in stop}
+    missing=terms-set(normalize(answer).split())
+    candidates=[]
+    for i,frag in enumerate(fragments,1):
+        for sentence in re.split(r'(?<=[.!?])\s+',frag['body'][:900]):
+            sentence=sentence.strip()
+            matches=terms & set(normalize(sentence).split())
+            if len(matches)>=2 and matches & missing and sentence not in answer and not unsafe_fragment(sentence):
+                candidates.append((len(matches & missing),len(matches),frag.get('status')=='Действует',i,sentence))
+    if not candidates: return answer
+    _,_,_,source,sentence=max(candidates,key=lambda item:(item[0],item[1],item[2]))
+    return answer+'\nИз источников: '+sentence.rstrip('.!?')+f' [{source}].'
 @app.get('/health')
 async def health(): return {'status':'ready'}
 @app.get('/api/tree')
@@ -218,13 +244,18 @@ async def ask(q:Ask):
                         else:
                             candidate=await call_model(local_url,'local',os.getenv('LOCAL_MODEL','deepseek-r1:1.5b'),messages,70)
                 candidate=discard_contradictory_comparisons(normalize_citations(candidate),q.query)
-                if valid_answer(candidate,len(sources)) and numbers_grounded(candidate,q.query,fragments) and (os.getenv('LOCAL_ANSWER_MODE')!='extractive' or extractive_has_requested_date(q.query,candidate)): answer=candidate; route='local'
+                if valid_answer(candidate,len(sources)) and numbers_grounded(candidate,q.query,fragments):
+                    if os.getenv('LOCAL_ANSWER_MODE')=='extractive' and not extractive_has_requested_date(q.query,candidate):
+                        candidate=missing_date_evidence(q.query,fragments)
+                    if candidate: answer=candidate; route='local'
                 else: answer=''
             except Exception: answer=''
             finally:
                 async with admission_lock: local_inflight-=1
         else: reason='local_overloaded'
     if answer:
+        if route=='local' and os.getenv('LOCAL_ANSWER_MODE')=='extractive':
+            answer=add_relevant_evidence(answer,q.query,fragments)
         answer=add_numeric_evidence(answer,q.query,fragments)
         used={int(n) for n in re.findall(r'\[(\d+)\]',answer)}
         labels=[f'[{i}] {sources[i-1]["status"]}' for i in sorted(used) if sources[i-1]['status'] in {'Архив','Черновик'}]
