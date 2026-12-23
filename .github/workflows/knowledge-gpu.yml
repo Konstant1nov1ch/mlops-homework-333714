@@ -1,0 +1,48 @@
+name: knowledge GPU control questions
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Portal to check
+        type: choice
+        options: [portal, test]
+        default: portal
+concurrency:
+  group: knowledge-gpu-check
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  questions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - uses: azure/setup-kubectl@v4
+      - run: pip install httpx
+      - name: Check control questions
+        env:
+          KUBE_CONFIG_B64: ${{ secrets.KUBE_CONFIG_B64 }}
+          CHECK_TARGET: ${{ inputs.target }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s' "$KUBE_CONFIG_B64" | base64 -d > "$RUNNER_TEMP/kubeconfig"
+          export KUBECONFIG="$RUNNER_TEMP/kubeconfig"
+          trap 'rm -f "$KUBECONFIG"; if [ -n "${pf:-}" ]; then kill "$pf" 2>/dev/null || true; fi' EXIT
+          case "$CHECK_TARGET" in
+            portal) service=pinchuk-portal ;;
+            test) service=pinchuk-gpu-test ;;
+            *) exit 1 ;;
+          esac
+          kubectl -n itmo-student-06 port-forward "svc/$service" 18901:8000 > "$RUNNER_TEMP/port-forward.log" 2>&1 & pf=$!
+          for i in {1..30}; do curl -fsS http://127.0.0.1:18901/health >/dev/null && break; sleep 1; done
+          python lab3/check_gpu.py --interval 30 --output gpu-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gpu-control-questions
+          path: gpu-results.json
+          if-no-files-found: warn
