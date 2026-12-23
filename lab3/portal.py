@@ -143,7 +143,7 @@ def add_numeric_evidence(answer, query, fragments):
         text=re.sub(r'(?<=\d)[ \u00a0\u202f](?=\d{3}(?:\D|$))','',text or '')
         return {v.replace(',', '.') for v in re.findall(r'(\d+(?:[.,]\d+)?)\s*(?:₽|руб)',text,re.I)}
     present=amounts(answer) if money_question else numeric_literals(answer); excerpts=[]
-    max_excerpts=1 if money_question else 2
+    max_excerpts=1 if money_question else 3
     cited={int(n) for n in re.findall(r'\[(\d+)\]',answer)}
     cited_docs={(fragments[i-1]['doc_id'],fragments[i-1]['version']) for i in cited}
     for i,frag in enumerate(fragments,1):
@@ -160,6 +160,15 @@ def add_numeric_evidence(answer, query, fragments):
             match=next((s.strip() for s in re.split(r'(?<=[.!?])\s+',frag['body'][:900]) if re.search(r'разниц',s,re.I) and numeric_literals(s)),None)
             if match and not any(match in item for item in excerpts):
                 excerpts.append(match.rstrip('.!?')+f' [{i}].'); break
+    codes=set(re.findall(r'\b[A-Z]{2,}[-_]\d+\b',answer,re.I))
+    for code in codes:
+        added=False
+        for i,frag in enumerate(fragments,1):
+            if (frag['doc_id'],frag['version']) not in cited_docs: continue
+            for sentence in re.split(r'(?<=[.!?])\s+',frag['body'][:900]):
+                if code.lower() in sentence.lower() and sentence.strip() not in answer and not any(sentence.strip() in item for item in excerpts):
+                    excerpts.append(sentence.strip().rstrip('.!?')+f' [{i}].'); added=True; break
+            if added: break
     return answer + ('\nДанные из источников: ' + ' '.join(excerpts) if excerpts else '')
 
 def add_relevant_evidence(answer, query, fragments):

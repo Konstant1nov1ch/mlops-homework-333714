@@ -159,6 +159,11 @@ def test_doubling_adds_explicit_difference_even_when_amount_already_appears():
     answer=portal.add_numeric_evidence('Стало 4320 ₽ [1]. Было 2160 ₽ [2].','Сколько стоит удвоение?',fragments)
     assert 'Разница — 2160 ₽ [1]' in answer
 
+def test_comparison_adds_observed_status_for_referenced_incident_code():
+    fragments=[{'doc_id':'B','version':'1','body':'В выборке 60 из 100. Открытых инцидентов SEV-2 не было.'}]
+    answer=portal.add_numeric_evidence('Порог 50 и отсутствие SEV-2 обязательны [1].','Сверь цифры',fragments)
+    assert 'Открытых инцидентов SEV-2 не было [1].' in answer
+
 
 def test_invalid_cloud_answer_is_not_returned_when_local_overloaded(monkeypatch):
     cards=[{'doc_id':'A','version':'1','title':'x','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'fact'}]
