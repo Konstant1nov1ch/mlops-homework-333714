@@ -38,6 +38,11 @@ def test_relevant_evidence_prefers_current_source_on_equal_match():
     answer=portal.add_relevant_evidence('Частные отчёты доступны [1].','Доступны ли публичные отчёты?',fragments)
     assert 'Публичные отчёты доступны после сверки [2].' in answer
 
+def test_relevant_evidence_adds_qualifying_exclusion_for_named_item():
+    fragments=[{'status':'Действует','body':'Windows проверяется отдельно и не входит в основной тест.'}]
+    answer=portal.add_relevant_evidence('Для Windows есть отдельная сборка [1].','Поддерживаются ли Linux и Windows?',fragments)
+    assert 'Windows проверяется отдельно и не входит в основной тест [1].' in answer
+
 def test_date_question_requires_date_evidence():
     assert not portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Обновление обсуждают с командой [3].')
     assert portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Срок не назначен [1].')

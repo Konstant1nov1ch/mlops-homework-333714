@@ -175,15 +175,17 @@ def add_relevant_evidence(answer, query, fragments):
     stop=set(normalize('что кто как какой какая какие сколько где когда почему зачем ли в и а на из по для до с при этот это там уже сейчас').split())
     terms={word for word in normalize(query).split() if len(word)>2 and word not in stop}
     missing=terms-set(normalize(answer).split())
+    named={w.lower() for w in re.findall(r'\b[A-Za-z][A-Za-z0-9._-]{1,}\b',query)}
     candidates=[]
     for i,frag in enumerate(fragments,1):
         for sentence in re.split(r'(?<=[.!?])\s+',frag['body'][:900]):
             sentence=sentence.strip()
             matches=terms & set(normalize(sentence).split())
-            if len(matches)>=2 and matches & missing and sentence not in answer and not unsafe_fragment(sentence):
-                candidates.append((len(matches & missing),len(matches),frag.get('status')=='Действует',i,sentence))
+            negated_entity=bool(named & {w.lower() for w in re.findall(r'\b[A-Za-z][A-Za-z0-9._-]{1,}\b',sentence)} and re.search(r'\bне\b',sentence,re.I))
+            if (negated_entity or len(matches)>=2 and matches & missing) and sentence not in answer and not unsafe_fragment(sentence):
+                candidates.append((negated_entity,len(matches & missing),len(matches),frag.get('status')=='Действует',i,sentence))
     if not candidates: return answer
-    _,_,_,source,sentence=max(candidates,key=lambda item:(item[0],item[1],item[2]))
+    _,_,_,_,source,sentence=max(candidates,key=lambda item:(item[0],item[1],item[2],item[3]))
     return answer+'\nИз источников: '+sentence.rstrip('.!?')+f' [{source}].'
 @app.get('/health')
 async def health(): return {'status':'ready'}
