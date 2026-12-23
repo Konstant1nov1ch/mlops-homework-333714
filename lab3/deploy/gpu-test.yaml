@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pinchuk-gpu-test}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: pinchuk-gpu-test}}
+  template:
+    metadata: {labels: {app: pinchuk-gpu-test}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      volumes:
+        - name: portal-code
+          configMap: {name: pinchuk-portal-code}
+      containers:
+        - name: portal
+          image: docker.io/kostyapin/knowledge-333714@sha256:d1e23e8db4bc53449c8849cdd57230afc6696c4d97b1be4ee61149e6f61cf0ba
+          imagePullPolicy: IfNotPresent
+          command: ["uvicorn", "portal:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          volumeMounts:
+            - {name: portal-code, mountPath: /app/portal.py, subPath: portal.py, readOnly: true}
+          env:
+            - {name: MCP_URL, value: "http://pinchuk-kb-mcp:8000/mcp"}
+            - name: MCP_API_KEY
+              valueFrom: {secretKeyRef: {name: pinchuk-mcp-auth, key: token}}
+            - {name: LOCAL_BASE_URL, value: "http://pinchuk-llm-local:11434/v1"}
+            - {name: LOCAL_MODEL, value: "pinchuk-qwen25:1.5b-q4"}
+            - {name: LOCAL_ANSWER_MODE, value: "extractive"}
+            - {name: CLOUD_BASE_URL, value: "https://llm.cs.petrsu.ru/v1"}
+            - {name: CLOUD_MODEL, value: "assistant-fast"}
+            - {name: CLOUD_ANSWER_MODE, value: "extractive"}
+            - {name: CLOUD_TIMEOUT, value: "45"}
+            - {name: CLOUD_MIN_INTERVAL, value: "25"}
+            - {name: CLOUD_QUOTA_CODES, value: "insufficient_balance,insufficient_quota"}
+            - name: CLOUD_API_KEY
+              valueFrom: {secretKeyRef: {name: pinchuk-gpu-api, key: token}}
+          ports: [{name: http, containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: 300m, memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: pinchuk-gpu-test}
+spec:
+  type: ClusterIP
+  selector: {app: pinchuk-gpu-test}
+  ports: [{name: http, port: 8000, targetPort: http}]

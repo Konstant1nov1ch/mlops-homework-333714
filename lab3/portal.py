@@ -165,6 +165,13 @@ def add_numeric_evidence(answer, query, fragments):
                 excerpts.append(sentence.strip()+f' [{i}]'); present|=numbers
                 if len(excerpts)==max_excerpts: break
         if len(excerpts)==max_excerpts: break
+    if money_question and re.search(r'удво|вдвое',query,re.I) and re.search(r'разниц|прирост',answer,re.I) and not re.search(r'исходн|до удво|первоначальн',answer,re.I):
+        # A value already mentioned as a difference can also be the original amount.
+        for i,frag in enumerate(fragments,1):
+            if i in cited or (frag['doc_id'],frag['version']) not in cited_docs: continue
+            match=next((part.strip() for part in re.split(r'(?<=[.!?])\s+',frag['body'][:900]) if amounts(part) & present and len(numeric_literals(part))>=2),None)
+            if match and not any(match in item for item in excerpts):
+                excerpts.append(match.rstrip('.!?')+f' [{i}].'); break
     if re.search(r'удво|вдвое|разниц',query,re.I) and not re.search(r'разниц',answer,re.I):
         for i,frag in enumerate(fragments,1):
             if (frag['doc_id'],frag['version']) not in cited_docs: continue

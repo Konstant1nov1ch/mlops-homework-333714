@@ -41,10 +41,16 @@ spec:
     spec:
       automountServiceAccountToken: false
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      volumes:
+        - name: portal-code
+          configMap: {name: pinchuk-portal-code}
       containers:
         - name: portal
           image: docker.io/kostyapin/knowledge-333714@sha256:d1e23e8db4bc53449c8849cdd57230afc6696c4d97b1be4ee61149e6f61cf0ba
+          imagePullPolicy: IfNotPresent
           command: ["uvicorn", "portal:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          volumeMounts:
+            - {name: portal-code, mountPath: /app/portal.py, subPath: portal.py, readOnly: true}
           env:
             - {name: MCP_URL, value: "http://pinchuk-kb-mcp:8000/mcp"}
             - name: MCP_API_KEY
