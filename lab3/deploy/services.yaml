@@ -12,13 +12,15 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: mcp
-          image: docker.io/kostyapin/knowledge-333714@sha256:5cb1f7f03c81b2b5f277a0311b2e13de4d451ac146605251e55700a4c0ce725f
+          image: docker.io/kostyapin/knowledge-333714@sha256:2aaf1a66c7f8973175c157ff9c3fe7266acbdcb074ce848c3071ff94e0ea2145
           command: ["/bin/sh", "-c", "python index.py && exec python server.py"]
           env:
             - {name: CORPUS_PATH, value: /corpus/corpus.json}
             - {name: INDEX_PATH, value: /index/index.sqlite}
             - {name: PORT, value: "8000"}
             - {name: HOST, value: "0.0.0.0"}
+            - name: MCP_API_KEY
+              valueFrom: {secretKeyRef: {name: pinchuk-mcp-auth, key: token}}
           ports: [{name: http, containerPort: 8000}]
           readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
           livenessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 15}
@@ -57,12 +59,15 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: portal
-          image: docker.io/kostyapin/knowledge-333714@sha256:5cb1f7f03c81b2b5f277a0311b2e13de4d451ac146605251e55700a4c0ce725f
+          image: docker.io/kostyapin/knowledge-333714@sha256:d1e23e8db4bc53449c8849cdd57230afc6696c4d97b1be4ee61149e6f61cf0ba
           command: ["uvicorn", "portal:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
           env:
             - {name: MCP_URL, value: "http://pinchuk-kb-mcp:8000/mcp"}
+            - name: MCP_API_KEY
+              valueFrom: {secretKeyRef: {name: pinchuk-mcp-auth, key: token}}
             - {name: LOCAL_BASE_URL, value: "http://pinchuk-llm-local:11434/v1"}
-            - {name: LOCAL_MODEL, value: "deepseek-r1:1.5b"}
+            - {name: LOCAL_MODEL, value: "pinchuk-qwen25:1.5b-q4"}
+            - {name: LOCAL_ANSWER_MODE, value: "extractive"}
             - {name: CLOUD_MODEL, value: "default"}
             - {name: CLOUD_QUOTA_CODES, value: "insufficient_balance,insufficient_quota"}
             - {name: CLOUD_BASE_URL, value: "http://pinchuk-cloud-relay:8000/v1"}

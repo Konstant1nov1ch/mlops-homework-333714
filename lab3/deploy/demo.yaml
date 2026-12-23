@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pinchuk-demo-cloud}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: pinchuk-demo-cloud}}
+  template:
+    metadata: {labels: {app: pinchuk-demo-cloud}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: mock
+          image: docker.io/kostyapin/knowledge-333714@sha256:d1e23e8db4bc53449c8849cdd57230afc6696c4d97b1be4ee61149e6f61cf0ba
+          command: ["uvicorn", "mock_cloud:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          ports: [{name: http, containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: pinchuk-demo-cloud}
+spec:
+  type: ClusterIP
+  selector: {app: pinchuk-demo-cloud}
+  ports: [{name: http, port: 8000, targetPort: http}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: pinchuk-demo-portal}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: pinchuk-demo-portal}}
+  template:
+    metadata: {labels: {app: pinchuk-demo-portal}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: portal
+          image: docker.io/kostyapin/knowledge-333714@sha256:d1e23e8db4bc53449c8849cdd57230afc6696c4d97b1be4ee61149e6f61cf0ba
+          command: ["uvicorn", "portal:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
+          env:
+            - {name: MCP_URL, value: "http://pinchuk-kb-mcp:8000/mcp"}
+            - name: MCP_API_KEY
+              valueFrom: {secretKeyRef: {name: pinchuk-mcp-auth, key: token}}
+            - {name: LOCAL_BASE_URL, value: "http://pinchuk-llm-local:11434/v1"}
+            - {name: LOCAL_MODEL, value: "pinchuk-qwen25:1.5b-q4"}
+            - {name: LOCAL_ANSWER_MODE, value: "extractive"}
+            - {name: CLOUD_BASE_URL, value: "http://pinchuk-demo-cloud:8000/v1"}
+            - {name: CLOUD_MODEL, value: "demo"}
+            - {name: LLM7_API_KEY, value: "demo-only"}
+          ports: [{name: http, containerPort: 8000}]
+          readinessProbe: {httpGet: {path: /health, port: http}, periodSeconds: 5}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 300m, memory: 256Mi}
+          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: pinchuk-demo-portal}
+spec:
+  type: ClusterIP
+  selector: {app: pinchuk-demo-portal}
+  ports: [{name: http, port: 8000, targetPort: http}]

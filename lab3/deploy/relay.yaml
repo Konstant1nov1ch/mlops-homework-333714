@@ -12,7 +12,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: relay
-          image: docker.io/kostyapin/knowledge-333714@sha256:bab2c427f5f9962d5763c59ad247364df26066e5231716fbb37446567ea11cdd
+          image: docker.io/kostyapin/knowledge-333714@sha256:2aaf1a66c7f8973175c157ff9c3fe7266acbdcb074ce848c3071ff94e0ea2145
           command: ["uvicorn", "relay:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
           env:
             - name: RELAY_WORKER_KEY
