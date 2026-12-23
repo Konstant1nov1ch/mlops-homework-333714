@@ -99,6 +99,20 @@ def test_fallback_preserves_context_and_cloud_recovery(monkeypatch):
         assert client.post('/api/ask',json={'query':'Какой предел?','private':True}).json()['route']=='local'
         assert all(c[0]!=portal.cloud_url for c in calls[prior:])
 
+def test_cloud_success_respects_configured_minimum_interval(monkeypatch):
+    cards=[{'doc_id':'A','version':'1','title':'Документ','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'В документе указан предел 5000.'}]
+    calls=[]
+    async def fake_tool(name,args): return cards
+    async def fake_model(base,key,model,messages,timeout):
+        calls.append(base)
+        return 'В документе указан предел 5000 [1].'
+    monkeypatch.setattr(portal,'tool',fake_tool);monkeypatch.setattr(portal,'call_model',fake_model);monkeypatch.setattr(portal,'cloud_key','test-only')
+    monkeypatch.setenv('CLOUD_MIN_INTERVAL','25');portal.state.update(until=0.0,probing=False)
+    with TestClient(portal.app) as client:
+        assert client.post('/api/ask',json={'query':'Какой предел?'}).json()['route']=='cloud'
+        assert client.post('/api/ask',json={'query':'Какой предел?'}).json()['route']=='local'
+    assert calls==[portal.cloud_url,portal.local_url]
+
 def test_invalid_citation_is_search_only(monkeypatch):
     async def fake_tool(name,args): return [{'doc_id':'A','version':'1','title':'x','status':'Действует','visibility':'local_only','anchor':'s01','body':'fact'}]
     async def fake_model(*args): return 'Выдумано [9]'

@@ -246,7 +246,9 @@ async def ask(q:Ask,request:Request):
             answer=discard_contradictory_comparisons(normalize_citations(answer),q.query)
             if not valid_answer(answer,len(sources)) or not numbers_grounded(answer,q.query,fragments): raise ValueError('invalid model citations or numbers')
             route='cloud'; reason='cloud_success'
-            async with route_lock: state.update(until=0.0,probing=False)
+            async with route_lock:
+                interval=max(0.0,float(os.getenv('CLOUD_MIN_INTERVAL','0')))
+                state.update(until=time.monotonic()+interval,probing=False)
         except Exception as ex:
             answer = ''
             reason,delay=failure_delay(ex)
