@@ -43,6 +43,12 @@ def test_relevant_evidence_adds_qualifying_exclusion_for_named_item():
     answer=portal.add_relevant_evidence('Для Windows есть отдельная сборка [1].','Поддерживаются ли Linux и Windows?',fragments)
     assert 'Windows проверяется отдельно и не входит в основной тест [1].' in answer
 
+def test_current_evidence_adds_active_context_when_model_selected_draft():
+    fragments=[{'status':'Черновик','body':'Публичные отчёты могут появиться позже.'},{'status':'Действует','body':'Публичные отчёты исключены из пилота.'}]
+    result=portal.add_current_evidence('Публичные отчёты могут появиться позже [1].','Запущены ли публичные отчёты?',fragments)
+    assert 'Публичные отчёты исключены из пилота [2].' in result
+    assert portal.add_current_evidence('В сентябре использовали другой порядок [1].','Какой порядок был в сентябре?',fragments)=='В сентябре использовали другой порядок [1].'
+
 def test_date_question_requires_date_evidence():
     assert not portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Обновление обсуждают с командой [3].')
     assert portal.extractive_has_requested_date('До какого числа запланировано обновление?', 'Срок не назначен [1].')
@@ -120,6 +126,17 @@ def test_invalid_citation_is_search_only(monkeypatch):
     with TestClient(portal.app) as client:
         r=client.post('/api/ask',json={'query':'Что известно?'}).json()
         assert r['route']=='search_only' and r['answer']==''
+
+def test_cloud_extractive_returns_only_selected_source_sentences(monkeypatch):
+    cards=[{'doc_id':'A','version':'1','title':'x','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'Проверенный предел 42.'}]
+    async def fake_tool(name,args): return cards
+    async def fake_extract(query,fragments):
+        return portal.selected_excerpts({'selected':[1]},portal.extractive_candidates(fragments))
+    monkeypatch.setattr(portal,'tool',fake_tool);monkeypatch.setattr(portal,'call_cloud_extractive',fake_extract);monkeypatch.setattr(portal,'cloud_key','test-only')
+    monkeypatch.setenv('CLOUD_ANSWER_MODE','extractive');portal.state.update(until=0.0,probing=False)
+    with TestClient(portal.app) as client: result=client.post('/api/ask',json={'query':'Какой предел?'}).json()
+    assert result['route']=='cloud' and result['answer']=='Проверенный предел 42 [1].'
+    assert result['answer_kind']=='выдержки из документов'
 
 def test_neighbor_section_is_available_for_answer(monkeypatch):
     cards=[{'doc_id':'P-03','version':'1.3','title':'Бюджет','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'Данные о бюджете.'}]
