@@ -48,6 +48,29 @@ def test_missing_date_is_reported_only_for_evidence_without_calendar_date():
     assert portal.missing_date_evidence('До какого числа запланирован запуск?',fragments)=='В найденных выдержках конкретная дата не указана [1]. Дату запуска планируют обсудить после оценки [1].'
     assert not portal.missing_date_evidence('До какого числа запланирован запуск?',[{'body':'Дату запуска назначили на 20 октября.'}])
     assert not portal.missing_date_evidence('До какого числа запланирован запуск?',[{'body':'Дату запуска назначили до 20 числа.'}])
+    unrelated={'body':'Поддержка попросила пользователей дождаться обновления.'}
+    relevant={'body':'Дату запуска вынесли на обсуждение.'}
+    assert portal.missing_date_evidence('Когда запуск?', [unrelated,relevant]).endswith('Дату запуска вынесли на обсуждение [2].')
+
+def test_public_portal_does_not_expose_local_only_documents(monkeypatch):
+    private={'doc_id':'S-06','version':'1','title':'Закрытый','status':'Действует','visibility':'local_only','anchor':'s01','body':'Закрытое содержимое.'}
+    opened={'doc_id':'P-01','version':'1','title':'Открытый','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'Открытые сведения.'}
+    async def fake_tool(name,args):
+        if name=='list_sections': return [{'title':'Раздел','subsections':[{'title':'Подраздел','documents':[{'id':'S-06','visibility':'local_only'},{'id':'P-01','visibility':'cloud_ok'}]}]}]
+        if name=='get_doc': return [{'id':args['doc_id'],'visibility':'local_only' if args['doc_id']=='S-06' else 'cloud_ok','sections':[]}]
+        return [private,opened]
+    async def fake_model(base,key,model,messages,timeout):
+        assert base==portal.local_url and 'Закрытое содержимое' not in str(messages)
+        return 'Открытые сведения [1].'
+    monkeypatch.setattr(portal,'tool',fake_tool);monkeypatch.setattr(portal,'call_model',fake_model);monkeypatch.setattr(portal,'cloud_key','test-only')
+    with TestClient(portal.app) as client:
+        public={'x-public-portal':'1'}
+        assert client.get('/docs/S-06/1',headers=public).status_code==404
+        assert client.get('/api/docs/S-06/1',headers=public).status_code==404
+        assert 'S-06' not in str(client.get('/api/tree',headers=public).json())
+        assert 'S-06' not in str(client.post('/api/search',json={'query':'сведения'},headers=public).json())
+        result=client.post('/api/ask',json={'query':'сведения'},headers=public).json()
+        assert result['route']=='local' and 'S-06' not in str(result) and 'Закрытое содержимое' not in str(result)
 
 def test_fallback_preserves_context_and_cloud_recovery(monkeypatch):
     cards=[{'doc_id':'M-05','version':'2.0','title':'Каналы','status':'Действует','visibility':'cloud_ok','anchor':'s01','body':'Предел — 5000.'}]

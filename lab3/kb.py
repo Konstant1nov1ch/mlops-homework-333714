@@ -5,7 +5,7 @@ from safety import unsafe_fragment
 
 def list_sections():
     data=json.loads(CORPUS.read_text())
-    return [{'title':s['title'],'subsections':[{'title':sub['title'],'documents':[{'id':d['id'],'version':d['version'],'title':d['title'],'status':d['status']} for d in sub['documents']]} for sub in s['subsections']]} for s in data['sections']]
+    return [{'title':s['title'],'subsections':[{'title':sub['title'],'documents':[{'id':d['id'],'version':d['version'],'title':d['title'],'status':d['status'],'visibility':d.get('visibility')} for d in sub['documents']]} for sub in s['subsections']]} for s in data['sections']]
 
 def get_doc(doc_id,version):
     for section in json.loads(CORPUS.read_text())['sections']:

@@ -1,7 +1,7 @@
 """Minimal portal backend. Model access is optional; search remains available."""
 import asyncio, datetime, email.utils, html, json, logging, os, re, time, uuid
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from mcp import ClientSession
@@ -61,7 +61,7 @@ def missing_date_evidence(query,fragments):
     if re.search(r'\b\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?\b|\b\d{1,2}\s+(?:числа|январ|феврал|март|апрел|ма[яе]|июн|июл|август|сентябр|октябр|ноябр|декабр)|\b\d{4}\s*(?:год|г\.)',text,re.I): return ''
     for source,frag in enumerate(fragments,1):
         for sentence in re.split(r'(?<=[.!?])\s+',frag['body'][:900]):
-            if re.search(r'дат[а-я]*|срок[а-я]*',sentence,re.I) and not unsafe_fragment(sentence):
+            if re.search(r'\b(?:дат[а-я]*|срок[а-я]*)\b',sentence,re.I) and not unsafe_fragment(sentence):
                 return f'В найденных выдержках конкретная дата не указана [{source}]. '+sentence.strip().rstrip('.!?')+f' [{source}].'
     return ''
 
@@ -179,20 +179,32 @@ def add_relevant_evidence(answer, query, fragments):
 @app.get('/health')
 async def health(): return {'status':'ready'}
 @app.get('/api/tree')
-async def tree(): return await tool('list_sections',{})
+async def tree(request:Request):
+    groups=await tool('list_sections',{})
+    if request.headers.get('x-public-portal')=='1':
+        for group in groups:
+            for sub in group['subsections']:
+                sub['documents']=[d for d in sub['documents'] if d.get('visibility')=='cloud_ok']
+    return groups
 @app.get('/api/docs/{doc_id}/{version}')
-async def document(doc_id:str,version:str):
-    try: return await tool('get_doc',{'doc_id':doc_id,'version':version})
+async def document(doc_id:str,version:str,request:Request):
+    try: docs=await tool('get_doc',{'doc_id':doc_id,'version':version})
     except ValueError: raise HTTPException(404,'document revision not found')
+    if request.headers.get('x-public-portal')=='1' and any(d.get('visibility')!='cloud_ok' for d in docs): raise HTTPException(404,'document revision not found')
+    return docs
 @app.post('/api/search')
-async def search(q:Ask): return await tool('search_docs',q.model_dump(exclude={'private'},exclude_none=True))
+async def search(q:Ask,request:Request):
+    cards=await tool('search_docs',q.model_dump(exclude={'private'},exclude_none=True))
+    if request.headers.get('x-public-portal')=='1': cards=[c for c in cards if c.get('visibility')=='cloud_ok']
+    return cards
 @app.post('/api/ask')
-async def ask(q:Ask):
+async def ask(q:Ask,request:Request):
     global local_inflight
     started=time.monotonic(); rid=uuid.uuid4().hex
     cards=await tool('search_docs',q.model_dump(exclude={'private'},exclude_none=True))
     # A retrieved local-only record forces the whole query to remain local.
     private=q.private or any(c.get('visibility')!='cloud_ok' for c in cards)
+    if request.headers.get('x-public-portal')=='1': cards=[c for c in cards if c.get('visibility')=='cloud_ok']
     # Exclude suspicious instruction-like excerpts rather than forwarding them to a model.
     fragments=[c for c in cards if not unsafe_fragment(c.get('body',''))][:2]
     # A neighbouring section may contain the figures behind a summary; keep its own anchor.
@@ -265,10 +277,11 @@ async def ask(q:Ask):
     log.info(json.dumps({'request_id':rid,'route':route,'reason':reason,'latency_ms':round((time.monotonic()-started)*1000),'calls':calls}))
     return result
 @app.get('/docs/{doc_id}/{version}',response_class=HTMLResponse)
-async def show_doc(doc_id:str,version:str):
+async def show_doc(doc_id:str,version:str,request:Request):
     docs=await tool('get_doc',{'doc_id':doc_id,'version':version})
     if not docs: raise HTTPException(404,'not found')
     d=docs[0]; esc=html.escape
+    if request.headers.get('x-public-portal')=='1' and d.get('visibility')!='cloud_ok': raise HTTPException(404,'not found')
     sections=''.join('<section id="'+esc(s['anchor'],quote=True)+'"><h2>'+esc(s['title'])+'</h2><p>'+esc(' '.join(s['body']))+'</p></section>' for s in d['sections'])
     return '<meta charset="utf-8"><h1>'+esc(d['title'])+'</h1><p>'+esc(d['id']+' @ '+d['version']+' — '+d['status'])+'</p>'+sections
 @app.get('/',response_class=HTMLResponse)
