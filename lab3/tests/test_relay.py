@@ -1,4 +1,4 @@
-import asyncio, importlib, os
+import asyncio, importlib, os, time
 import httpx
 
 def test_relay_auth_and_roundtrip(monkeypatch):
@@ -11,6 +11,8 @@ def test_relay_auth_and_roundtrip(monkeypatch):
         async with httpx.AsyncClient(transport=transport,base_url='http://test') as client:
             assert (await client.get('/worker/next')).status_code==401
             assert (await client.post('/v1/chat/completions',json={})).status_code==401
+            assert (await client.post('/v1/chat/completions',headers={'Authorization':'Bearer cloud-test-key'},json={})).status_code==503
+            relay.last_worker_seen=time.monotonic()
             pending=asyncio.create_task(client.post('/v1/chat/completions',headers={'Authorization':'Bearer cloud-test-key'},json={'messages':[{'role':'user','content':'synthetic'}]}))
             job=(await client.get('/worker/next',headers={'X-Relay-Key':'worker-test-key'})).json()
             assert job['payload']['messages'][0]['content']=='synthetic'
