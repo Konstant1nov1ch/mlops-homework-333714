@@ -273,7 +273,7 @@ async def ask(q:Ask,request:Request):
         labels=[f'[{i}] {sources[i-1]["status"]}' for i in sorted(used) if sources[i-1]['status'] in {'Архив','Черновик'}]
         if labels: answer += '\n' + '; '.join(labels)
     result={'request_id':rid,'route':route,'reason':reason,'answer':answer,'sources':sources,'cards':cards}
-    if route=='local' and os.getenv('LOCAL_ANSWER_MODE')=='extractive': result['answer_kind']='выдержки, выбранные локальной моделью'
+    if route=='local' and os.getenv('LOCAL_ANSWER_MODE')=='extractive': result['answer_kind']='выдержки из документов'
     log.info(json.dumps({'request_id':rid,'route':route,'reason':reason,'latency_ms':round((time.monotonic()-started)*1000),'calls':calls}))
     return result
 @app.get('/docs/{doc_id}/{version}',response_class=HTMLResponse)

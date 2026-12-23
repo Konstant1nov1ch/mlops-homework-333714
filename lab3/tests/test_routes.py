@@ -26,7 +26,7 @@ def test_extractive_fallback_is_labelled(monkeypatch):
     with TestClient(portal.app) as client: result=client.post('/api/ask',json={'query':'Какой предел?'}).json()
     assert result['route']=='local' and result['reason']=='rate_limit'
     assert result['answer']=='В документе указан предел 5000 [1].'
-    assert result['answer_kind']=='выдержки, выбранные локальной моделью'
+    assert result['answer_kind']=='выдержки из документов'
 
 def test_relevant_evidence_adds_only_source_text_for_uncovered_terms():
     fragments=[{'body':'Публичные отчёты доступны после проверки доступа. Частные отчёты доступны владельцу.'}]
